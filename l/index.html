@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A shared 3D Block Puzzle level</title>
+<meta name="description" content="Someone sent you a level for 3D Block Puzzle.">
+<style>
+  :root { --ink:#1f2a3a; --muted:#4f5d70; --bg:#e4ebf2; --card:#f7f9fb; --accent:#b44a35; --line:#c3cfdb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; display:flex; flex-direction:column; gap:20px; }
+  h1 { margin:0; font-size: 28px; line-height:1.15; }
+  p { margin:0; line-height:1.5; color: var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  .open { display:block; text-align:center; text-decoration:none; background:var(--accent); color:#fff; font-weight:700; font-size:18px; padding:16px; border-radius:12px; }
+  .open:hover { background:#9c3d2b; }
+  canvas { width:100%; max-width:320px; align-self:center; image-rendering: pixelated; border-radius:10px; background:#d3dee9; }
+  .code { display:flex; gap:8px; }
+  .code input { flex:1; min-width:0; font: 14px ui-monospace, Consolas, monospace; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+  .code button { font: inherit; font-weight:600; padding:0 16px; min-height:44px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); cursor:pointer; }
+  ol { margin:0; padding-left: 20px; color: var(--muted); line-height:1.6; }
+  .err { color: var(--accent); font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Someone sent you a 3D Block Puzzle level</h1>
+  <p id="lead">Push the blocks onto the goal in as few moves as you can.</p>
+
+  <div class="card">
+    <canvas id="map" width="160" height="160" aria-label="Top-down view of the level" role="img"></canvas>
+    <a class="open" id="open" href="#">Open in 3D Block Puzzle</a>
+    <p>Have the game but the button does nothing? Copy the level code, open the Level Editor, tap Load, then Import code.</p>
+    <div class="code">
+      <label for="code" style="position:absolute;left:-9999px">Level code</label>
+      <input id="code" readonly>
+      <button id="copy" type="button">Copy</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p style="color:var(--ink);font-weight:600">Don't have the game yet?</p>
+    <ol>
+      <li>Get 3D Block Puzzle on your Android phone.</li>
+      <li>Come back to this message and tap the link again.</li>
+    </ol>
+  </div>
+</main>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var code = (params.get('c') || '').trim();
+  var input = document.getElementById('code');
+  var open = document.getElementById('open');
+  var lead = document.getElementById('lead');
+  if (!code || code.indexOf('B1') !== 0) {
+    lead.textContent = 'This link has no level in it. Ask your friend to share it again.';
+    lead.className = 'err';
+    open.style.display = 'none';
+    input.value = '';
+    return;
+  }
+  input.value = code;
+  var here = location.host + location.pathname + '?c=' + encodeURIComponent(code);
+  // Android: open the game directly; without it, stay on this page
+  open.href = 'intent://' + here + '#Intent;scheme=https;package=com.Coleman.PuzzleBlock;S.browser_fallback_url=' +
+    encodeURIComponent(location.href.split('#')[0] + (location.search ? '&' : '?') + 'noapp=1') + ';end';
+  if (!/Android/i.test(navigator.userAgent)) open.href = location.href;
+
+  document.getElementById('copy').addEventListener('click', function () {
+    var done = function () { document.getElementById('copy').textContent = 'Copied'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, function () { input.select(); document.execCommand('copy'); done(); });
+    else { input.select(); document.execCommand('copy'); done(); }
+  });
+
+  // draw the level from above
+  if (typeof DecompressionStream === 'undefined') return;
+  var b64 = code.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  var bytes;
+  try { bytes = Uint8Array.from(atob(b64), function (ch) { return ch.charCodeAt(0); }); } catch (e) { return; }
+  new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text().then(draw, function () {});
+
+  var colors = { 1:'#c98a52', 2:'#6fb7f0', 3:'#8e99a6', 4:'#ffd23f', 5:'#f2b705', 6:'#fff3a6', 7:'#3d5bd9', 8:'#d93d3d', 9:'#7a46e6',
+    10:'#5fe1f0', 11:'#e04848', 12:'#3fbf5a', 13:'#3d7fe0', 14:'#ff6fbf', 15:'#5ed64b', 16:'#d9dfe6', 17:'#f0c040', 18:'#b07cff',
+    19:'#ff8c1a', 20:'#2a1240', 21:'#111216' };
+  function draw(text) {
+    var t = text.split(/\s+/).filter(Boolean);
+    var v = t[0], i;
+    if (v === 'v5') i = 4; else if (v === 'v4') i = 3; else return;
+    var minX = +t[i], minY = +t[i+1], minZ = +t[i+2], maxX = +t[i+3], maxY = +t[i+4], maxZ = +t[i+5];
+    var cells = t.slice(i + 6);
+    var nx = maxX - minX + 2, ny = maxY - minY + 2, nz = maxZ - minZ + 2;
+    var top = {};
+    var k = 0;
+    for (var y = 0; y < ny; y++) for (var x = 0; x < nx; x++) for (var z = 0; z < nz; z++) {
+      var id = +cells[k++] || 0;
+      if (id) top[x + ',' + z] = id;   // higher layers come later, so they win
+    }
+    var size = Math.max(nx, nz), c = document.getElementById('map'), g = c.getContext('2d'), s = Math.floor(160 / size);
+    g.fillStyle = '#9fb3c8'; g.fillRect(0, 0, 160, 160);
+    for (var key in top) {
+      var p = key.split(','), px = +p[0], pz = +p[1];
+      g.fillStyle = colors[top[key]] || '#555';
+      g.fillRect(px * s + 1, (size - 1 - pz) * s + 1, s - 2, s - 2);
+    }
+  }
+})();
+</script>
+</body>
+</html>
